@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
-<title>WDS · Guided Scenario Builder v3.35.0.3</title>
+<title>WDS · Guided Scenario Builder v3.35.1.0</title>
 <style>
 :root{color-scheme:dark;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:#091521;color:#eaf3fa;--border:#38546c;--muted:#b5c9d9;--blue:#61b8ec;--panel:#102538;--panel2:#142e44}
 *{box-sizing:border-box}
@@ -70,7 +70,7 @@ footer{font-size:12px;margin-top:25px;color:#a5bdcc;border-top:1px solid #324b60
 </style>
 </head>
 <body>
-<header><div class="header-inner"><div><div class="eyebrow">Warning Decision Simulator · Training only</div><h1>Guided Scenario Builder</h1><div class="muted">Prepare historical Level II radar cases without working through the instructor radar console.</div></div><div class="version">Builder v3.35.0.1 · Simulator v3.34.5.4.4</div></div></header>
+<header><div class="header-inner"><div><div class="eyebrow">Warning Decision Simulator · Training only</div><h1>Guided Scenario Builder</h1><div class="muted">Prepare historical Level II radar cases without working through the instructor radar console.</div></div><div class="version">Builder v3.35.1.0 · Simulator v3.34.5.4.4</div></div></header>
 <main>
 <div class="alert"><strong>TRAINING AND DEVELOPMENT ONLY.</strong> This builder runs on the facilitator's local computer using the existing Python preparation service. It does not publish cases to GitHub Pages or send warning decisions to Cloudflare. Historical data and exercise preparation are subject to your organization's network and data-use policies.</div>
 <div class="layout">
@@ -99,9 +99,19 @@ footer{font-size:12px;margin-top:25px;color:#a5bdcc;border-top:1px solid #324b60
 <div id="finished" hidden><h3>Prepared case is ready</h3><p id="finishedNote" class="muted">Review LSR selections before running a coordinated exercise.</p><a class="button-link" id="openCase" href="#">Open case in local simulator</a></div>
 <p class="note">Keep the private Python preparation service running while downloading/converting. A raw download is not playable until preparation completes. No operational warning endpoints are used.</p>
 </section>
-<aside class="panel" aria-labelledby="recentTitle"><h2 id="recentTitle">Previously prepared cases</h2><p class="muted">A simple list of local cases and incomplete downloads—no separate repository or database to maintain.</p><div class="actions"><button class="secondary" id="refreshCases" type="button" disabled>Refresh case list</button></div><div class="muted" id="recentLoading" hidden>Loading local cases…</div><div id="recentCases"><p class="muted">Connect to the local builder to view cases.</p></div><p class="note">Prepared cases open in the existing simulator. Downloaded-only cases can reuse the saved historical selections and be converted without another archive download.</p><hr class="section-break"><h3>After preparation</h3><p class="muted">Use the simulator's facilitator report selector to review LSRs and configure the exercise. Publishing to GitHub Pages still uses the existing <code>EXPORT_STATIC_CASE.py</code> workflow; it is not automatic in this release.</p><a class="button-link secondary" href="./index.html">Back to simulator home</a></aside>
+<aside class="panel" aria-labelledby="recentTitle"><h2 id="recentTitle">Previously prepared cases</h2><p class="muted">A simple list of local cases and incomplete downloads—no separate repository or database to maintain.</p><div class="actions"><button class="secondary" id="refreshCases" type="button" disabled>Refresh case list</button></div><div class="muted" id="recentLoading" hidden>Loading local cases…</div><div id="recentCases"><p class="muted">Connect to the local builder to view cases.</p></div><p class="note">Prepared cases open in the existing simulator. Downloaded-only cases can reuse the saved historical selections and be converted without another archive download.</p><hr class="section-break"><h3>Private AWS raw-radar backup</h3>
+<p class="muted">Optional backup of public NOAA Level II scans. Prepared cases are managed separately below, are <strong>never auto-uploaded</strong>, and require an operator-reviewed upload allowlist. Facilitator plans, warning decisions, and trainee results are not backed up. Both services use the restricted <code>wds-s3</code> AWS profile; credentials never enter this page.</p>
+<div class="actions"><button class="secondary" type="button" id="refreshStorage" disabled>Refresh S3 cases</button></div>
+<div id="storageStatus" class="status" role="status" aria-live="polite">Checking private S3 configuration…</div>
+<div id="storageLocal"></div>
+<div id="storageRemote"></div>
+<hr class="section-break"><h3>Private AWS prepared-scenario archive</h3>
+<p class="muted">A prepared case contains radar moments, geometry, and a report catalog; it may contain office-specific training metadata. <strong>Only save public or approved test cases.</strong> The backend must allowlist each scenario ID using <code>WDS_S3_PREPARED_UPLOAD_IDS</code>. Restores never overwrite a local case, and no exercise plans or trainee results are included.</p>
+<div id="storagePreparedLocal"></div>
+<div id="storagePreparedRemote"></div>
+<hr class="section-break"><h3>After preparation</h3><p class="muted">Use the simulator's facilitator report selector to review LSRs and configure the exercise. Publishing to GitHub Pages still uses the existing <code>EXPORT_STATIC_CASE.py</code> workflow; it is not automatic in this release.</p><a class="button-link secondary" href="./index.html">Back to simulator home</a></aside>
 </div>
-<footer>WDS v3.35.0.3 builder · Private preparation API · Existing Cloudflare clock-only coordinator unchanged · Browser-local warning decisions unchanged.</footer>
+<footer>WDS v3.35.2.0 builder · Private preparation API · Existing Cloudflare clock-only coordinator unchanged · Browser-local warning decisions unchanged.</footer>
 </main>
 <script>
 'use strict';
@@ -111,6 +121,7 @@ const LOCAL=(location.protocol==='http:'&&location.hostname==='127.0.0.1')||
 const ID_RE=/^[0-9a-f]{16}$/;
 let catalog=null,discovery=null,rawReady=null,jobKind=null,jobSpec=null,serverBusy=false,working=false;
 let downloadedCases=[],lastAutoRecovery='',lastStatusState='';
+let storageConfigured=false,storageBusy=false,lastCloudState='';
 const RAW_ID_STORAGE='wds_last_downloaded_raw_id_v33503';
 function rememberRawId(id){if(ID_RE.test(String(id||'')))try{localStorage.setItem(RAW_ID_STORAGE,id);}catch{}}
 function recentRawId(){try{const id=localStorage.getItem(RAW_ID_STORAGE);return ID_RE.test(String(id||''))?id:'';}catch{return '';}}
@@ -167,6 +178,107 @@ async function download(){if(!discovery)return;try{working=true;enableButtons();
 async function prepare(){if(!rawReady)return;try{working=true;enableButtons();if(!sameSpec(specFromForm(),rawReady))throw Error('Selections differ from the cached download. Use the saved case settings or download the desired case.');
  const started=await api('/api/scenario/prepare','POST',rawReady);if(started.state!=='preparing')throw Error('Backend did not start preparation.');jobKind='prepare';jobSpec=rawReady;jobLocked(true);setSteps(4);setStatus('Checking output permissions before radar conversion…','working');
  }catch(e){setStatus('Preparation failed to start: '+e.message,'error');}finally{working=false;enableButtons();}}
+function cloudMsg(msg,tone=''){const el=$('storageStatus');el.textContent=String(msg);el.className='status'+(tone?' '+tone:'');}
+function safeId(id){return ID_RE.test(String(id||''));}
+async function refreshStorage(){if(!catalog||!LOCAL)return;
+ const action=$('refreshStorage');action.disabled=true;
+ try{
+  const data=await api('/api/scenario/storage/list');storageConfigured=!!data.configured;
+  const local=$('storageLocal'),remote=$('storageRemote');local.replaceChildren();remote.replaceChildren();
+  const localTitle=document.createElement('h3');localTitle.textContent='Cached raw radar on this Codespace';local.append(localTitle);
+  const localEntries=Array.isArray(data.local)?data.local:[];
+  const remoteEntries=Array.isArray(data.remote)?data.remote:[];
+  const backedUp=new Set(remoteEntries.filter(x=>safeId(x.id)).map(x=>x.id));
+  if(!localEntries.length){const p=document.createElement('p');p.className='muted';p.textContent='No complete Level II downloads are cached locally.';local.append(p);}
+  for(const c of localEntries){if(!safeId(c.id))continue;
+   const card=document.createElement('div');card.className='case';
+   const name=document.createElement('strong');name.textContent=`${String(c.source||'Radar')} · ${String(c.start||'').slice(0,16)} UTC`;
+   const sub=document.createElement('small');sub.textContent=`${Number(c.scans)||0} scans · raw ID ${c.id}`;
+   const actions=document.createElement('div');actions.className='case-actions';
+   const b=document.createElement('button');b.className='secondary';b.type='button';
+   b.textContent=backedUp.has(c.id)?'Already saved in S3':'Save raw scans to S3';
+   b.disabled=backedUp.has(c.id)||storageBusy;b.addEventListener('click',()=>startCloudJob('backup',c.id));
+   actions.append(b);card.append(name,sub,actions);local.append(card);
+  }
+  const remoteTitle=document.createElement('h3');remoteTitle.textContent='Recoverable S3 raw archives';remote.append(remoteTitle);
+  if(!remoteEntries.length){const p=document.createElement('p');p.className='muted';p.textContent='No complete raw backups have been saved yet.';remote.append(p);}
+  const present=new Set(localEntries.map(c=>c.id));
+  for(const c of remoteEntries){if(!safeId(c.id))continue;
+   const card=document.createElement('div');card.className='case';
+   const name=document.createElement('strong');name.textContent='Raw radar archive · '+c.id;
+   const actions=document.createElement('div');actions.className='case-actions';
+   const b=document.createElement('button');b.className='secondary';b.type='button';
+   b.textContent=present.has(c.id)?'Available locally':'Restore into Codespace';
+   b.disabled=present.has(c.id)||storageBusy;b.addEventListener('click',()=>startCloudJob('restore',c.id));
+   actions.append(b);card.append(name,actions);remote.append(card);
+  }
+  const preparedLocal=Array.isArray(data.preparedLocal)?data.preparedLocal:[];
+  const preparedRemote=Array.isArray(data.preparedRemote)?data.preparedRemote:[];
+  const preparedLocalBox=$('storagePreparedLocal'),preparedRemoteBox=$('storagePreparedRemote');
+  preparedLocalBox.replaceChildren();preparedRemoteBox.replaceChildren();
+  const prepLocalTitle=document.createElement('h3');prepLocalTitle.textContent='Locally playable prepared cases';preparedLocalBox.append(prepLocalTitle);
+  if(!preparedLocal.length){const p=document.createElement('p');p.className='muted';p.textContent='No locally prepared scenarios are available.';preparedLocalBox.append(p);}
+  const preparedSaved=new Set(preparedRemote.filter(c=>safeId(c.id)).map(c=>c.id));
+  for(const c of preparedLocal){if(!safeId(c.id))continue;
+   const card=document.createElement('div');card.className='case';
+   const name=document.createElement('strong');name.textContent='Prepared case · '+c.id;
+   const sub=document.createElement('small');sub.textContent='Source raw case: '+String(c.rawId||'unknown');
+   const actions=document.createElement('div');actions.className='case-actions';
+   const b=document.createElement('button');b.className='secondary';b.type='button';
+   b.textContent=preparedSaved.has(c.id)?'Already saved in S3':c.uploadAllowed?'Save prepared case to S3':'Upload not approved';
+   b.disabled=preparedSaved.has(c.id)||!c.uploadAllowed||storageBusy;
+   b.addEventListener('click',()=>startPreparedJob('backup',c.id));
+   actions.append(b);card.append(name,sub,actions);preparedLocalBox.append(card);
+  }
+  const prepRemoteTitle=document.createElement('h3');prepRemoteTitle.textContent='Recoverable S3 prepared cases';preparedRemoteBox.append(prepRemoteTitle);
+  if(!preparedRemote.length){const p=document.createElement('p');p.className='muted';p.textContent='No completed prepared-scenario archives in S3.';preparedRemoteBox.append(p);}
+  const preparedPresent=new Set(preparedLocal.map(c=>c.id));
+  for(const c of preparedRemote){if(!safeId(c.id))continue;
+   const card=document.createElement('div');card.className='case';
+   const name=document.createElement('strong');name.textContent='Playable scenario · '+c.id;
+   const actions=document.createElement('div');actions.className='case-actions';
+   const b=document.createElement('button');b.className='secondary';b.type='button';
+   b.textContent=preparedPresent.has(c.id)?'Available locally':'Restore playable scenario';
+   b.disabled=preparedPresent.has(c.id)||storageBusy;b.addEventListener('click',()=>startPreparedJob('restore',c.id));
+   actions.append(b);card.append(name,actions);preparedRemoteBox.append(card);
+  }
+  if(!storageBusy)cloudMsg('S3 ready · '+remoteEntries.length+' raw and '+preparedRemote.length+' prepared backups in the private bucket.','ok');
+ }catch(e){storageConfigured=false;cloudMsg('S3 storage not ready: '+e.message+'. Start the private backend with WDS_S3_BUCKET set and sign in to AWS if prompted.','error');}
+ finally{action.disabled=!storageConfigured||storageBusy;}
+}
+async function startCloudJob(action,rawId){if(storageBusy||!safeId(rawId))return;
+ const yes=window.confirm(action==='backup'?'Upload this public NOAA Level II raw archive to your private S3 bucket? No prepared exercise data will be uploaded.':'Restore this raw archive into the Codespace? Existing raw caches will not be overwritten.');
+ if(!yes)return;
+ try{const data=await api('/api/scenario/storage/'+action,'POST',{rawId});
+  if(data.state!=='running')throw Error('Backend did not start storage task.');
+  storageBusy=true;cloudMsg(action==='backup'?'Uploading radar volumes…':'Restoring and checking radar volumes…','working');$('refreshStorage').disabled=true;
+ }catch(e){cloudMsg('S3 operation failed to start: '+e.message,'error');}
+}
+async function startPreparedJob(action,scenarioId){if(storageBusy||!safeId(scenarioId))return;
+ const message=action==='backup'?
+  'Confirm this entire prepared case contains only public or formally approved training material. This uploads radar moments, geographic data, and the report catalog to your private AWS account. Facilitator plans and trainee results are excluded. Continue?':
+  'Restore this completed prepared case into the Codespace? Existing local scenario directories will never be overwritten.';
+ if(!window.confirm(message))return;
+ try{
+  const data=await api('/api/scenario/storage/prepared/'+action,'POST',{scenarioId});
+  if(data.state!=='running')throw Error('Backend did not start prepared storage task.');
+  storageBusy=true;cloudMsg(action==='backup'?'Packaging prepared scenario and uploading to S3…':'Downloading and verifying prepared scenario…','working');
+  $('refreshStorage').disabled=true;
+ }catch(e){cloudMsg('Prepared storage operation failed to start: '+e.message,'error');}
+}
+async function pollCloud(){if(!catalog)return;
+ try{const data=await api('/api/scenario/storage/status');
+  storageConfigured=!!data.configured;
+  if(!storageConfigured){if(lastCloudState!=='not-configured')cloudMsg('S3 is not configured for this server. Set WDS_S3_BUCKET before starting the backend.');lastCloudState='not-configured';return;}
+  const job=data.job||{},state=String(job.state||'idle');storageBusy=state==='running';
+  if(storageBusy){cloudMsg(String(job.message||'Working')+` (${Number(job.completed)||0}/${Number(job.total)||'…'})`,'working');}
+  else if(state==='error'){if(lastCloudState!==state)cloudMsg('Cloud operation failed: '+String(job.message||'Check backend terminal'),'error');}
+  else if(state==='complete'&&lastCloudState!==state){cloudMsg(String(job.message||'Cloud operation completed'),'ok');await refreshStorage();await loadCases();}
+  else if(state==='idle'&&lastCloudState!==state){await refreshStorage();}
+  if(!storageBusy)$('refreshStorage').disabled=false;
+  lastCloudState=state;
+ }catch(e){if(lastCloudState!=='unavailable')cloudMsg('Cannot check S3: '+e.message,'error');lastCloudState='unavailable';}
+}
 function populateChoices(){for(const [id,records,label] of [['radarCatalog',catalog.radars,r=>r.id+' · '+String(r.name||'')],['wfoCatalog',catalog.wfos,r=>r]]){$(id).replaceChildren();for(const r of records){const option=document.createElement('option');option.value=typeof r==='string'?r:r.id;option.label=label(r);$(id).append(option);}}}
 function setTime(edge,stamp){const m=String(stamp).match(/^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d)/);if(!m)throw Error('Cached case has invalid UTC time.');$(edge+'Date').value=m[1];$(edge+'Hour').value=m[2];$(edge+'Minute').value=m[3];}
 function useCachedCase(spec,options={}){if(serverBusy)return;try{
@@ -240,11 +352,11 @@ async function initialize(){makeHours();$('source').addEventListener('input',()=
  $('wfo').addEventListener('input',invalidate);$('destination').addEventListener('input',invalidate);
  $('relocate').addEventListener('change',()=>{$('destination').disabled=!$('relocate').checked;if(!$('relocate').checked)$('destination').value=$('source').value.trim().toUpperCase();else if($('destination').value.trim().toUpperCase()===$('source').value.trim().toUpperCase())$('destination').value='KLNX';invalidate();});
  for(const id of ['startDate','startHour','startMinute','endDate','endHour','endMinute'])$(id).addEventListener('change',invalidate);
- $('discover').addEventListener('click',discover);$('download').addEventListener('click',download);$('prepare').addEventListener('click',prepare);$('refreshCases').addEventListener('click',loadCases);
+ $('discover').addEventListener('click',discover);$('download').addEventListener('click',download);$('prepare').addEventListener('click',prepare);$('refreshCases').addEventListener('click',loadCases);$('refreshStorage').addEventListener('click',refreshStorage);
  if(!LOCAL){$('localWarning').hidden=false;setStatus('Hosted preview only. Start the preparation service and open localhost or your PRIVATE Codespaces port 8765 URL.','error');enableButtons();return;}
- try{catalog=await api('/api/scenario/catalog');if(!Array.isArray(catalog.radars)||!Array.isArray(catalog.wfos))throw Error('Unexpected radar/WFO catalog.');populateChoices();setStatus(`Local backend connected · ${catalog.radars.length} radar sites (${catalog.catalogStatus||'unknown'} catalog). Enter historical UTC times to begin.`,'ok');enableButtons();await loadCases();await pollStatus();}
+ try{catalog=await api('/api/scenario/catalog');if(!Array.isArray(catalog.radars)||!Array.isArray(catalog.wfos))throw Error('Unexpected radar/WFO catalog.');populateChoices();setStatus(`Local backend connected · ${catalog.radars.length} radar sites (${catalog.catalogStatus||'unknown'} catalog). Enter historical UTC times to begin.`,'ok');enableButtons();await loadCases();await pollStatus();await pollCloud();}
  catch(e){catalog=null;setStatus('Cannot connect to local builder API: '+e.message+'. Start the Codespaces training backend with RUN_PREP_CODESPACES.sh, keep port 8765 PRIVATE, then refresh.','error');enableButtons();}
- if(catalog)setInterval(pollStatus,2200);
+ if(catalog){setInterval(pollStatus,2200);setInterval(pollCloud,5500);}
 }
 initialize();
 </script>

@@ -41,6 +41,38 @@ MAX_LISTED = 5000
 STATE_LOCK = threading.RLock()
 JOB = {'state': 'idle', 'message': 'No scenario downloading', 'completed': 0, 'total': 0}
 
+# v3.35.1.0 — separate, opt-in S3 backup job. No AWS secrets in browser,
+# no generated radar or trainee decisions are sent to Cloudflare.
+S3_LOCK = threading.RLock()
+S3_JOB = {'state':'idle','message':'No S3 backup or restore active','completed':0,'total':0}
+
+
+def _s3_run(action,case_id,prepared=False):
+    global S3_JOB
+    if prepared:
+        from scenario_prepared_s3 import backup,restore
+        storage_root = ROOT / 'web_data' / 'scenarios'
+    else:
+        from scenario_s3 import backup,restore
+        storage_root = CACHE_DIR
+    try:
+        def progress(done,total,message):
+            with S3_LOCK:
+                S3_JOB.update(completed=done,total=total,message=message)
+        func=backup if action=='backup' else restore
+        result=func(storage_root,case_id,progress)
+        with S3_LOCK:
+            S3_JOB.update(state='complete',completed=S3_JOB['total'],message=(
+                ('Prepared scenario saved to private S3.' if action=='backup' else
+                 'Prepared scenario restored. It can now open locally.') if prepared else
+                ('Public radar scans saved to private S3.' if action=='backup' else
+                 'Public radar scans restored. You can now prepare this case.')),result=result)
+    except Exception as exc:
+        # Do not leak AWS CLI output, keys, credential details, or tokens.
+        print('WDS S3 job failed:',type(exc).__name__,str(exc)[:240],flush=True)
+        with S3_LOCK:S3_JOB.update(state='error',message=str(exc)[:240])
+
+
 # Reliable bootstrap coordinates for a subset of CONUS radars. These are not a
 # complete site database; use the catalog builder to enable other sites.
 SEED_SITES = [
@@ -704,6 +736,24 @@ class ScenarioHandler(SafeHandler):
         if urlsplit(self.path).path=='/api/scenario/status':
             if not self._api_host_ok():return self._json(403,{'error':'Forbidden host'})
             with STATE_LOCK: return self._json(200,dict(JOB))
+        if urlsplit(self.path).path=='/api/scenario/storage/status':
+            if not self._api_host_ok():return self._json(403,{'error':'Forbidden host'})
+            from scenario_s3 import configuration
+            try:configuration();configured=True
+            except ValueError:configured=False
+            with S3_LOCK:return self._json(200,{'configured':configured,'job':dict(S3_JOB)})
+        if urlsplit(self.path).path=='/api/scenario/storage/list':
+            if not self._api_host_ok():return self._json(403,{'error':'Forbidden host'})
+            from scenario_s3 import configuration,local_cases,remote_cases
+            from scenario_prepared_s3 import local_cases as local_prepared, remote_cases as remote_prepared
+            try:
+                configuration()
+                with S3_LOCK:active=S3_JOB['state']=='running'
+                return self._json(200,{'configured':True,'active':active,
+                                       'local':local_cases(CACHE_DIR),'remote':remote_cases(),
+                                       'preparedLocal':local_prepared(ROOT/'web_data'/'scenarios'),
+                                       'preparedRemote':remote_prepared()})
+            except ValueError as exc:return self._json(400,{'error':str(exc)[:220]})
         return super().do_GET()
 
     def _post_training_request_ok(self):
@@ -761,7 +811,9 @@ class ScenarioHandler(SafeHandler):
     def do_POST(self):
         global JOB
         path=urlsplit(self.path).path
-        if path not in ('/api/scenario/discover','/api/scenario/download','/api/scenario/prepare','/api/scenario/library/rename','/api/scenario/library/plan','/api/scenario/library/delete'):return self._json(403,{'error':'POST endpoint not allowed'})
+        if path not in ('/api/scenario/discover','/api/scenario/download','/api/scenario/prepare','/api/scenario/library/rename','/api/scenario/library/plan','/api/scenario/library/delete',
+                        '/api/scenario/storage/backup','/api/scenario/storage/restore',
+                        '/api/scenario/storage/prepared/backup','/api/scenario/storage/prepared/restore'):return self._json(403,{'error':'POST endpoint not allowed'})
         if not self._post_training_request_ok():
             return self._json(403,{'error':'Same-origin JSON training request required'})
         try:
@@ -769,6 +821,44 @@ class ScenarioHandler(SafeHandler):
             limit = 256 * 1024 if path=='/api/scenario/library/plan' else 4096
             if not(0<count<=limit):raise ValueError('Invalid request size')
             body=json.loads(self.rfile.read(count))
+            if path.startswith('/api/scenario/storage/'):
+                from scenario_s3 import RAW_ID,configuration,_local_cache
+                configuration()
+                prepared=path.startswith('/api/scenario/storage/prepared/')
+                field='scenarioId' if prepared else 'rawId'
+                if (not isinstance(body,dict) or set(body)!={field}
+                        or not isinstance(body[field],str) or not RAW_ID.fullmatch(body[field])):
+                    raise ValueError('Select an existing valid scenario ID')
+                case_id=body[field]
+                action='backup' if path.endswith('/backup') else 'restore'
+                with STATE_LOCK:
+                    if JOB['state'] in ('downloading','preparing'):
+                        return self._json(409,{'error':'Finish the active radar preparation before S3 transfer'})
+                if prepared:
+                    from scenario_prepared_s3 import upload_allowed,_case,_metadata
+                    prepared_root=ROOT/'web_data'/'scenarios'
+                    if action=='backup':
+                        if not upload_allowed(case_id):
+                            raise ValueError('This prepared case is not approved for S3 upload. Review contents and set WDS_S3_PREPARED_UPLOAD_IDS.')
+                        _metadata(_case(prepared_root,case_id),case_id)
+                    elif _case(prepared_root,case_id).exists():
+                        raise ValueError('Local prepared scenario already exists; no files overwritten')
+                else:
+                    if action=='backup' and _raw_info(case_id) is None:
+                        raise ValueError('No complete local raw case to back up')
+                    if action=='restore' and _local_cache(CACHE_DIR,case_id).exists():
+                        raise ValueError('Local raw cache already exists. No files were overwritten.')
+                with S3_LOCK:
+                    if S3_JOB['state']=='running':return self._json(409,{'error':'Another S3 operation is active'})
+                    S3_JOB.clear();S3_JOB.update(state='running',action=action,
+                        kind='prepared' if prepared else 'raw',rawId=case_id if not prepared else None,
+                        scenarioId=case_id if prepared else None,completed=0,total=0,
+                        message=('Backing up prepared scenario to private S3' if prepared and action=='backup' else
+                                 'Restoring playable prepared scenario from S3' if prepared else
+                                 'Uploading public Level II scans to S3' if action=='backup' else
+                                 'Restoring Level II scans from S3'))
+                threading.Thread(target=_s3_run,args=(action,case_id,prepared),daemon=True).start()
+                return self._json(202,{'state':'running','action':action,field:case_id})
             if path.startswith('/api/scenario/library/'):
                 case_id=body.get('caseId','') if isinstance(body,dict) else ''
                 if path.endswith('/rename'): result=scenario_library_rename(case_id,body.get('name',''))
