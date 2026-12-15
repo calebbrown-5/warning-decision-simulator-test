@@ -212,3 +212,65 @@ Cloudflare Coordinator resources and configuration are separate; this recovery t
 - Keep AWS identifiers and secrets out of public documentation and commits.
 - Retest recovery after significant storage, converter, viewer, or deployment changes.
 - Keep this guide updated as trainee delivery and coordinator recovery procedures evolve.
+
+## Automated Codespaces startup (v3.35.4)
+
+Implemented and validated December 15, 2026.
+Implementation commit: `a4a26af`.
+
+### Routine startup
+
+1. Open the existing WDS Codespace.
+2. Allow the automatic VS Code task to launch the backend.
+3. Open the bookmarked private facilitator dashboard URL.
+
+No manual terminal commands are required during normal startup.
+
+### Automation safeguards
+
+- Verifies that port 8765 is private before launching.
+- Prevents duplicate automated backend processes.
+- Checks AWS authentication and S3 bucket access.
+- Falls back to offline mode when AWS is unavailable.
+- Disables prepared scenario uploads by default.
+- Reuses the existing Python environment.
+- Does not automatically install dependencies or change port visibility.
+
+### Recovery and troubleshooting
+
+If port verification fails, manually forward port 8765
+in the Ports panel and confirm Private visibility.
+
+If automatic startup is disabled, use the VS Code command
+palette and select Tasks: Manage Automatic Tasks.
+
+If AWS credentials expire, renew them using:
+
+    aws login --profile default --remote
+
+Then terminate and rerun the WDS startup task to restore
+S3 connectivity.
+
+Manual startup alternatives:
+
+    bash AUTO_START_WDS.sh
+    bash START_WDS.sh
+    bash START_WDS.sh --offline
+
+Stop an existing backend before launching another.
+
+A newly created Codespace requires initial Python setup,
+AWS configuration, private port forwarding, and automatic
+task approval.
+
+### Verified tests
+
+- Authenticated startup
+- Private port verification
+- Duplicate process prevention
+- AWS offline fallback
+- Automatic startup after workspace reload
+- Automatic startup after full Codespace stop and restart
+- Facilitator dashboard accessibility
+
+No additional paid cloud computing services were introduced.
