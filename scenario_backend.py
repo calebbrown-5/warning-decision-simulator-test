@@ -73,6 +73,41 @@ def _s3_run(action,case_id,prepared=False):
         with S3_LOCK:S3_JOB.update(state='error',message=str(exc)[:240])
 
 
+# Single temporary export job. Never persist export ZIPs in the repository.
+EXPORT_LOCK = threading.RLock()
+EXPORT_JOB = {'state':'idle'}
+EXPORT_DIR = None
+
+
+def _expire_export(token):
+    global EXPORT_DIR
+    with EXPORT_LOCK:
+        if EXPORT_JOB.get('token')==token and EXPORT_JOB['state']=='ready':
+            if EXPORT_DIR: EXPORT_DIR.cleanup(); EXPORT_DIR=None
+            EXPORT_JOB.clear(); EXPORT_JOB.update(state='expired',message='Export expired; request a new ZIP.')
+
+
+def _export_run(case_id, metadata):
+    global EXPORT_DIR
+    import scenario_radar_export as export
+    temp=None
+    try:
+        temp=tempfile.TemporaryDirectory(prefix='wds-level2-export-')
+        def progress(done,total,message):
+            with EXPORT_LOCK: EXPORT_JOB.update(completed=done,total=total,message=message)
+        result=export.build_zip(metadata,CACHE_DIR,Path(temp.name),list_archive,progress)
+        token=secrets.token_hex(16)
+        with EXPORT_LOCK:
+            EXPORT_DIR=temp; temp=None
+            EXPORT_JOB.update(state='ready',token=token,result=result,message='Native Level II ZIP ready for download.')
+        timer=threading.Timer(900,_expire_export,args=(token,));timer.daemon=True;timer.start()
+    except Exception as exc:
+        with EXPORT_LOCK: EXPORT_JOB.update(state='error',message=('Level II export failed: '+str(exc)[:180]) if isinstance(exc,ValueError) else 'Level II export failed; check archive availability and private terminal.')
+        print('WDS export failed:',type(exc).__name__,flush=True)
+    finally:
+        if temp:temp.cleanup()
+
+
 # Reliable bootstrap coordinates for a subset of CONUS radars. These are not a
 # complete site database; use the catalog builder to enable other sites.
 SEED_SITES = [
@@ -332,7 +367,7 @@ def scenario_library_list():
                     report_meta = man.get('storm_reports', {})
                     name = labels.get(child.name, {}).get('name') or f"{spec.get('source', man.get('provenance',{}).get('source_radar','Radar'))} → {man.get('radar','Radar')} · {str(start)[:10]}"
                     result.append({'id':child.name,'kind':'prepared','state':'PLAYABLE',
-                       'name':name,'source':spec.get('source',man.get('provenance',{}).get('source_radar','')),
+                       'rawId':raw_id,'name':name,'source':spec.get('source',man.get('provenance',{}).get('source_radar','')),
                        'destination':spec.get('destination',man['volumes'][0].get('site',{}).get('id','')),
                        'wfo':spec.get('wfo',man.get('training_wfo','')),'start':start,'end':end,
                        'volumeCount':len(man['volumes']), 'lsrCount':report_meta.get('count',0) if isinstance(report_meta,dict) else 0,
@@ -632,6 +667,9 @@ def _prepare_cached(spec):
         dest=ROOT/'web_data'/'scenarios'/prepared_id
         radar['scenario_id']=prepared_id
         radar['raw_scenario_id']=ident
+        # Exact public source file inventory for future facilitator exports.
+        radar['source_level2_files']=[{'file':v['file'],'bytes':v['bytes'],'timestamp':v.get('timestamp')} for v in data['volumes']]
+        radar['source_request']=serialize_spec(spec)
         (staging/'manifest.json').write_text(json.dumps(radar,separators=(',',':')),encoding='utf-8')
         if not (staging/'warning_geography.json').is_file() or not (staging/'basemap_static.json').is_file():
             raise ValueError('Geographic package was not generated')
@@ -719,9 +757,46 @@ class ScenarioHandler(SafeHandler):
     def _json(self,status,body):
         data=json.dumps(body,default=str).encode()
         self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8')
-        self.send_header('Content-Length',str(len(data))); self.end_headers();self.wfile.write(data)
+        self.send_header('Content-Length',str(len(data)))
+        try:self.end_headers();self.wfile.write(data)
+        except (BrokenPipeError,ConnectionResetError):pass
+
+    def log_request(self, code='-', size='-'):
+        if urlsplit(self.path).path=='/api/scenario/export/download':
+            self.log_message('"%s /api/scenario/export/download %s" %s %s',self.command,self.request_version,str(code),str(size))
+        else:super().log_request(code,size)
+
+    def _serve_export(self, token):
+        global EXPORT_DIR
+        if not self._api_host_ok():return self._json(403,{'error':'Forbidden host'})
+        with EXPORT_LOCK:
+            if EXPORT_JOB.get('state')!='ready' or not re.fullmatch(r'[0-9a-f]{32}',token) or token!=EXPORT_JOB.get('token') or EXPORT_DIR is None:
+                return self._json(404,{'error':'Export unavailable or expired'})
+            temp=EXPORT_DIR;EXPORT_DIR=None
+            file=Path(temp.name)/'level2.zip';name=EXPORT_JOB['result']['filename']
+            EXPORT_JOB.update(state='sending',message='Sending ZIP to facilitator browser')
+        try:
+            self.connection.settimeout(120)
+            self.send_response(200)
+            self.send_header('Content-Type','application/zip')
+            self.send_header('Content-Disposition',f'attachment; filename="{name}"')
+            self.send_header('Content-Length',str(file.stat().st_size))
+            self.send_header('Cache-Control','no-store')
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.end_headers()
+            with file.open('rb') as src:shutil.copyfileobj(src,self.wfile,1024*1024)
+            with EXPORT_LOCK:EXPORT_JOB.update(state='complete',message='ZIP sent; check browser downloads.')
+        except (BrokenPipeError,ConnectionResetError,OSError):
+            with EXPORT_LOCK:EXPORT_JOB.update(state='error',message='Download interrupted; request a new export.')
+        finally:temp.cleanup()
 
     def do_GET(self):
+        path=urlsplit(self.path).path
+        if path=='/api/scenario/export/status':
+            if not self._api_host_ok():return self._json(403,{'error':'Forbidden host'})
+            with EXPORT_LOCK:return self._json(200,dict(EXPORT_JOB))
+        if path=='/api/scenario/export/download':
+            return self._serve_export(parse_qs(urlsplit(self.path).query).get('token',[''])[0])
         if urlsplit(self.path).path=='/api/scenario/catalog':
             if not self._api_host_ok(): return self._json(403,{'error':'Forbidden host'})
             return self._json(200,catalog())
@@ -813,7 +888,7 @@ class ScenarioHandler(SafeHandler):
         path=urlsplit(self.path).path
         if path not in ('/api/scenario/discover','/api/scenario/download','/api/scenario/prepare','/api/scenario/library/rename','/api/scenario/library/plan','/api/scenario/library/delete',
                         '/api/scenario/storage/backup','/api/scenario/storage/restore',
-                        '/api/scenario/storage/prepared/backup','/api/scenario/storage/prepared/restore'):return self._json(403,{'error':'POST endpoint not allowed'})
+                        '/api/scenario/storage/prepared/backup','/api/scenario/storage/prepared/restore','/api/scenario/export/start'):return self._json(403,{'error':'POST endpoint not allowed'})
         if not self._post_training_request_ok():
             return self._json(403,{'error':'Same-origin JSON training request required'})
         try:
@@ -821,6 +896,18 @@ class ScenarioHandler(SafeHandler):
             limit = 256 * 1024 if path=='/api/scenario/library/plan' else 4096
             if not(0<count<=limit):raise ValueError('Invalid request size')
             body=json.loads(self.rfile.read(count))
+            if path=='/api/scenario/export/start':
+                if not isinstance(body,dict) or set(body)!={'scenarioId'} or not isinstance(body['scenarioId'],str) or not CASE_ID_RE.fullmatch(body['scenarioId']):
+                    raise ValueError('Select a valid prepared scenario ID')
+                case_id=body['scenarioId']
+                from scenario_prepared_s3 import _metadata,_case
+                metadata=_metadata(_case(ROOT/'web_data'/'scenarios',case_id),case_id)
+                with STATE_LOCK,S3_LOCK,EXPORT_LOCK:
+                    if JOB['state'] in ('downloading','preparing') or S3_JOB['state']=='running' or EXPORT_JOB['state'] in ('running','ready','sending'):
+                        return self._json(409,{'error':'Finish the active preparation, storage or export job first'})
+                    EXPORT_JOB.clear();EXPORT_JOB.update(state='running',scenarioId=case_id,completed=0,total=0,message='Preparing native Level II export')
+                threading.Thread(target=_export_run,args=(case_id,metadata),daemon=True).start()
+                return self._json(202,{'state':'running'})
             if path.startswith('/api/scenario/storage/'):
                 from scenario_s3 import RAW_ID,configuration,_local_cache
                 configuration()

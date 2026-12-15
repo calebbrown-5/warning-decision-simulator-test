@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
-<title>WDS · Guided Scenario Builder v3.35.1.0</title>
+<title>WDS · Facilitator Dashboard v3.35.3.0</title>
 <style>
 :root{color-scheme:dark;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:#091521;color:#eaf3fa;--border:#38546c;--muted:#b5c9d9;--blue:#61b8ec;--panel:#102538;--panel2:#142e44}
 *{box-sizing:border-box}
@@ -67,14 +67,21 @@ button:disabled{opacity:.42;cursor:not-allowed}
 footer{font-size:12px;margin-top:25px;color:#a5bdcc;border-top:1px solid #324b60;padding-top:15px}
 @media(max-width:800px){.layout{grid-template-columns:1fr}.header-inner{padding:18px}.header-inner .version{display:none}main{padding:18px}}
 @media(max-width:440px){.row,.row.three{grid-template-columns:1fr}.time-group{grid-template-columns:1.4fr .75fr .75fr}.panel{padding:15px}}
+
+.header-inner,main{max-width:1560px}.header-inner{padding:18px 26px}main{padding-top:16px}.alert{margin-bottom:12px;padding:9px 13px}.dashboard-nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 18px}.dashboard-nav button[aria-pressed=true]{background:#22618b;border-color:#8bcefa}.dashboard-nav button{background:#172b3b;border-color:#49677f}.dashboard-view[hidden],[hidden]{display:none!important}.layout{display:block}.overview-grid,.storage-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.metric{border:1px solid var(--border);border-radius:9px;background:#102538;padding:10px 14px}.metric b{font-size:23px;display:block}.metric span{font-size:12px;color:var(--muted)}#recentCases{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}.dashboard-status{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted)}.dashboard-status span{overflow-wrap:anywhere}.storage-grid h3{margin-top:5px}.storage-grid>div{min-width:0}.case{margin-bottom:8px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.export-state{margin:10px 0}.export-state .status{margin:5px 0}.create-content{max-width:1100px}.global-job{margin:0 0 12px;font-size:13px;color:#b5c9d9}.case .pill{display:inline-block;font-size:11px;border:1px solid #55768c;padding:2px 7px;border-radius:12px;margin:0 5px 8px 0}.case .pill.saved{color:#b2f3d3;border-color:#397f71}.case .pill.remote{color:#aed9ff}.case .pill.pending{color:#e4c795}@media(max-width:800px){.overview-grid,.storage-grid{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.header-inner,main{padding:14px}.dashboard-nav{margin:8px 0 12px}}
 </style>
 </head>
 <body>
-<header><div class="header-inner"><div><div class="eyebrow">Warning Decision Simulator · Training only</div><h1>Guided Scenario Builder</h1><div class="muted">Prepare historical Level II radar cases without working through the instructor radar console.</div></div><div class="version">Builder v3.35.1.0 · Simulator v3.34.5.4.4</div></div></header>
+<header><div class="header-inner"><div><div class="eyebrow">Warning Decision Simulator · Training only</div><h1>Facilitator Dashboard</h1><div class="muted">Create, play, archive and analyze historical radar cases.</div></div><div class="version">Dashboard v3.35.3.0 · Simulator v3.34.5.4.4</div></div></header>
 <main>
 <div class="alert"><strong>TRAINING AND DEVELOPMENT ONLY.</strong> This builder runs on the facilitator's local computer using the existing Python preparation service. It does not publish cases to GitHub Pages or send warning decisions to Cloudflare. Historical data and exercise preparation are subject to your organization's network and data-use policies.</div>
-<div class="layout">
-<section class="panel" aria-labelledby="createTitle">
+<div class="dashboard-status"><span id="backendSummary">Backend: checking…</span><span id="cloudSummary">AWS: checking…</span></div>
+<nav class="dashboard-nav" aria-label="Facilitator navigation">
+<button type="button" data-view="overview" aria-pressed="true">Overview</button><button type="button" data-view="create" aria-pressed="false">Create case</button><button type="button" data-view="library" aria-pressed="false">Scenario library</button><button type="button" data-view="storage" aria-pressed="false">AWS storage</button><button type="button" data-view="system" aria-pressed="false">System</button></nav>
+<div id="globalJob" class="global-job" role="status" aria-live="polite"></div>
+<div class="export-state" id="exportPanel" hidden><div id="exportStatus" class="status" role="status" aria-live="polite"></div><a id="exportDownload" class="button-link" download hidden>Download Level II ZIP</a></div>
+<div class="dashboard-view" id="view-overview"><div class="metrics"><div class="metric"><b id="countLocal">—</b><span>Local playable cases</span></div><div class="metric"><b id="countPrepared">—</b><span>S3 prepared backups</span></div><div class="metric"><b id="countRaw">—</b><span>S3 raw backups</span></div><div class="metric"><b id="countCached">—</b><span>Local raw caches</span></div></div><div class="overview-grid"><section class="panel"><h2>Create historical case</h2><p class="muted">Discover, download and prepare archived radar.</p><button type="button" data-view="create">Create case</button></section><section class="panel"><h2>Private AWS archive</h2><p class="muted">Manage prepared backups and optional raw radar archives.</p><button type="button" data-view="storage">Manage AWS storage</button></section></div><div id="overviewLibrary" style="margin-top:12px"></div></div>
+<div class="dashboard-view" id="view-create" hidden><section class="panel create-content" aria-labelledby="createTitle">
 <h2 id="createTitle">Create a historical radar case</h2>
 <p class="muted">Select the historical source and UTC window, optionally choose new training geography, then download and prepare the case.</p>
 <div class="step-list" aria-label="Preparation steps"><div class="step current" id="step1">1 · Select</div><div class="step" id="step2">2 · Discover</div><div class="step" id="step3">3 · Download</div><div class="step" id="step4">4 · Prepare</div></div>
@@ -98,20 +105,12 @@ footer{font-size:12px;margin-top:25px;color:#a5bdcc;border-top:1px solid #324b60
 <div id="progressTrack" role="progressbar" aria-label="Scenario preparation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progressFill"></div></div><div id="progressText" class="progress-meta">No background job active.</div>
 <div id="finished" hidden><h3>Prepared case is ready</h3><p id="finishedNote" class="muted">Review LSR selections before running a coordinated exercise.</p><a class="button-link" id="openCase" href="#">Open case in local simulator</a></div>
 <p class="note">Keep the private Python preparation service running while downloading/converting. A raw download is not playable until preparation completes. No operational warning endpoints are used.</p>
-</section>
-<aside class="panel" aria-labelledby="recentTitle"><h2 id="recentTitle">Previously prepared cases</h2><p class="muted">A simple list of local cases and incomplete downloads—no separate repository or database to maintain.</p><div class="actions"><button class="secondary" id="refreshCases" type="button" disabled>Refresh case list</button></div><div class="muted" id="recentLoading" hidden>Loading local cases…</div><div id="recentCases"><p class="muted">Connect to the local builder to view cases.</p></div><p class="note">Prepared cases open in the existing simulator. Downloaded-only cases can reuse the saved historical selections and be converted without another archive download.</p><hr class="section-break"><h3>Private AWS raw-radar backup</h3>
-<p class="muted">Optional backup of public NOAA Level II scans. Prepared cases are managed separately below, are <strong>never auto-uploaded</strong>, and require an operator-reviewed upload allowlist. Facilitator plans, warning decisions, and trainee results are not backed up. Both services use the restricted <code>wds-s3</code> AWS profile; credentials never enter this page.</p>
-<div class="actions"><button class="secondary" type="button" id="refreshStorage" disabled>Refresh S3 cases</button></div>
-<div id="storageStatus" class="status" role="status" aria-live="polite">Checking private S3 configuration…</div>
-<div id="storageLocal"></div>
-<div id="storageRemote"></div>
-<hr class="section-break"><h3>Private AWS prepared-scenario archive</h3>
-<p class="muted">A prepared case contains radar moments, geometry, and a report catalog; it may contain office-specific training metadata. <strong>Only save public or approved test cases.</strong> The backend must allowlist each scenario ID using <code>WDS_S3_PREPARED_UPLOAD_IDS</code>. Restores never overwrite a local case, and no exercise plans or trainee results are included.</p>
-<div id="storagePreparedLocal"></div>
-<div id="storagePreparedRemote"></div>
-<hr class="section-break"><h3>After preparation</h3><p class="muted">Use the simulator's facilitator report selector to review LSRs and configure the exercise. Publishing to GitHub Pages still uses the existing <code>EXPORT_STATIC_CASE.py</code> workflow; it is not automatic in this release.</p><a class="button-link secondary" href="./index.html">Back to simulator home</a></aside>
-</div>
-<footer>WDS v3.35.2.0 builder · Private preparation API · Existing Cloudflare clock-only coordinator unchanged · Browser-local warning decisions unchanged.</footer>
+</section></div>
+<div class="dashboard-view" id="view-library" hidden><div id="libraryMount"></div></div>
+<section class="panel" id="libraryPanel" aria-labelledby="recentTitle"><div class="toolbar"><h2 id="recentTitle">Scenario library</h2><button class="secondary" id="refreshCases" type="button" disabled>Refresh case list</button></div><p class="muted">Open local cases, recover cloud-only cases, or export original Level II files for external analysis.</p><div class="muted" id="recentLoading" hidden>Loading cases…</div><div id="recentCases"><p class="muted">Connect to the private builder to view cases.</p></div></section>
+<div class="dashboard-view" id="view-storage" hidden><section class="panel"><div class="toolbar"><h2>Private AWS archive</h2><button class="secondary" type="button" id="refreshStorage" disabled>Refresh S3 cases</button></div><div id="storageStatus" class="status" role="status" aria-live="polite">Checking private S3 configuration…</div><h3>Prepared scenarios</h3><p class="muted">Primary backup: only public or approved training cases. Upload requires server-side <code>WDS_S3_PREPARED_UPLOAD_IDS</code> approval. No exercise plans or trainee results. Restores never overwrite local cases.</p><div class="storage-grid"><div id="storagePreparedLocal"></div><div id="storagePreparedRemote"></div></div><hr class="section-break"><h3>Optional raw Level II archives</h3><p class="muted">Public NOAA scans may be backed up on demand; no automatic upload. Use Level II export from the library for external radar analysis.</p><div class="storage-grid"><div id="storageLocal"></div><div id="storageRemote"></div></div><details><summary>Storage safeguards</summary><p class="muted">Both services use the restricted wds-s3 profile. Credentials never enter this page. No warning decisions, facilitator plans or trainee results are uploaded.</p></details></section></div>
+<div class="dashboard-view" id="view-system" hidden><section class="panel"><h2>System &amp; safety</h2><p class="muted" id="systemBackend">Backend status pending.</p><p class="muted" id="systemCloud">AWS status pending.</p><p>Keep the facilitator backend private. Codespaces port 8765 must NEVER be public. No operational warning endpoints are used. Publishing to GitHub Pages remains a separate export step.</p><a class="button-link secondary" href="./index.html">Back to simulator home</a></section></div>
+<footer>WDS v3.35.3.0 dashboard · Private preparation API · Existing Cloudflare clock-only coordinator unchanged · Browser-local warning decisions unchanged.</footer>
 </main>
 <script>
 'use strict';
@@ -122,6 +121,30 @@ const ID_RE=/^[0-9a-f]{16}$/;
 let catalog=null,discovery=null,rawReady=null,jobKind=null,jobSpec=null,serverBusy=false,working=false;
 let downloadedCases=[],lastAutoRecovery='',lastStatusState='';
 let storageConfigured=false,storageBusy=false,lastCloudState='';
+let libraryItems=[],cloudData=null,exportBusy=false,exportPollBusy=false,cloudRefreshBusy=false;
+function showView(view){for(const el of document.querySelectorAll('.dashboard-view'))el.hidden=el.id!=='view-'+view;
+ for(const b of document.querySelectorAll('.dashboard-nav button'))b.setAttribute('aria-pressed',String(b.dataset.view===view));
+ $(view==='library'?'libraryMount':'overviewLibrary').append($('libraryPanel'));
+ window.scrollTo({top:0,behavior:'auto'});}
+function dashboardCloud(text){$('cloudSummary').textContent='AWS: '+text;$('systemCloud').textContent='AWS: '+text;}
+function dashboardBackend(text){$('backendSummary').textContent='Backend: '+text;$('systemBackend').textContent='Backend: '+text;}
+function updateMetrics(){ $('countLocal').textContent=String(libraryItems.filter(c=>c.state==='PLAYABLE').length);for(const [id,k] of [['countPrepared','preparedRemote'],['countRaw','remote'],['countCached','local']])$(id).textContent=cloudData?String((cloudData[k]||[]).length):'—';}
+function showExport(message,tone=''){ $('exportPanel').hidden=false;$('exportStatus').textContent=message;$('exportStatus').className='status'+(tone?' '+tone:'');}
+async function startExport(caseId){if(exportBusy||!safeId(caseId))return;
+ if(!window.confirm('Export original native Level II scans (original radar location, not relocated). Missing scans may be retrieved from the public archive. Continue?'))return;
+ exportBusy=true;$('exportDownload').hidden=true;showExport('Requesting native radar export…','working');
+ try{await api('/api/scenario/export/start','POST',{scenarioId:caseId});await pollExport();}
+ catch(e){exportBusy=false;showExport('Export could not start: '+e.message,'error');} }
+async function pollExport(){if(!catalog||exportPollBusy)return;exportPollBusy=true;
+ try{const d=await api('/api/scenario/export/status');const state=d.state;
+ exportBusy=['running','ready','sending'].includes(state);$('exportDownload').hidden=true;
+ if(state==='idle')return;
+ const r=d.result||{};let msg=String(d.message||state);
+ if(state==='ready'&&/^[0-9a-f]{32}$/.test(d.token)){msg+=` ${r.source} · ${r.count} scans · ${(r.bytes/1048576).toFixed(1)} MiB · ${r.mode}.`+(r.legacy?' Legacy case: matched unique original volume timestamps; exact historical filenames were not recorded.':'');$('exportDownload').href='/api/scenario/export/download?token='+d.token;$('exportDownload').hidden=false;}
+ else if(state==='running'&&d.total)msg+=` (${d.completed||0}/${d.total})`;
+ showExport(msg,state==='error'?'error':state==='ready'||state==='complete'?'ok':'working');
+ }catch(e){if(exportBusy)showExport('Cannot check export: '+e.message,'error');}finally{exportPollBusy=false;}}
+
 const RAW_ID_STORAGE='wds_last_downloaded_raw_id_v33503';
 function rememberRawId(id){if(ID_RE.test(String(id||'')))try{localStorage.setItem(RAW_ID_STORAGE,id);}catch{}}
 function recentRawId(){try{const id=localStorage.getItem(RAW_ID_STORAGE);return ID_RE.test(String(id||''))?id:'';}catch{return '';}}
@@ -132,7 +155,7 @@ function sameCanonicalSpec(a,b){
    ['start','end'].every(k=>Date.parse(a[k])===Date.parse(b[k]));
 }
 function makeHours(){for(const part of ['Hour','Minute'])for(const edge of ['start','end']){const el=$(edge+part),count=part==='Hour'?24:60;for(let v=0;v<count;v++){const option=document.createElement('option');option.value=String(v).padStart(2,'0');option.textContent=option.value;el.append(option);}el.value=part==='Minute'?'00':edge==='start'?'18':'21';}}
-function setStatus(msg,tone=''){const el=$('status');el.textContent=String(msg);el.className='status'+(tone?' '+tone:'');}
+function setStatus(msg,tone=''){ $('globalJob').textContent=String(msg);const el=$('status');el.textContent=String(msg);el.className='status'+(tone?' '+tone:'');}
 function setProgress(done,total,text){const pct=total>0?Math.max(0,Math.min(100,Math.round(done/total*100))):0;$('progressFill').style.width=pct+'%';$('progressTrack').setAttribute('aria-valuenow',String(pct));$('progressText').textContent=text;}
 function setSteps(n){for(let i=1;i<=4;i++)$('step'+i).className='step'+(i<n?' done':i===n?' current':'');}
 function jobLocked(b){serverBusy=!!b;for(const id of ['source','wfo','relocate','startDate','startHour','startMinute','endDate','endHour','endMinute'])$(id).disabled=b;$('destination').disabled=b||!$('relocate').checked;enableButtons();}
@@ -180,10 +203,10 @@ async function prepare(){if(!rawReady)return;try{working=true;enableButtons();if
  }catch(e){setStatus('Preparation failed to start: '+e.message,'error');}finally{working=false;enableButtons();}}
 function cloudMsg(msg,tone=''){const el=$('storageStatus');el.textContent=String(msg);el.className='status'+(tone?' '+tone:'');}
 function safeId(id){return ID_RE.test(String(id||''));}
-async function refreshStorage(){if(!catalog||!LOCAL)return;
+async function refreshStorage(){if(!catalog||!LOCAL||cloudRefreshBusy)return;cloudRefreshBusy=true;
  const action=$('refreshStorage');action.disabled=true;
  try{
-  const data=await api('/api/scenario/storage/list');storageConfigured=!!data.configured;
+  const data=await api('/api/scenario/storage/list');storageConfigured=!!data.configured;cloudData=data;dashboardCloud('Connected');updateMetrics();renderLibrary();
   const local=$('storageLocal'),remote=$('storageRemote');local.replaceChildren();remote.replaceChildren();
   const localTitle=document.createElement('h3');localTitle.textContent='Cached raw radar on this Codespace';local.append(localTitle);
   const localEntries=Array.isArray(data.local)?data.local:[];
@@ -243,8 +266,8 @@ async function refreshStorage(){if(!catalog||!LOCAL)return;
    actions.append(b);card.append(name,actions);preparedRemoteBox.append(card);
   }
   if(!storageBusy)cloudMsg('S3 ready · '+remoteEntries.length+' raw and '+preparedRemote.length+' prepared backups in the private bucket.','ok');
- }catch(e){storageConfigured=false;cloudMsg('S3 storage not ready: '+e.message+'. Start the private backend with WDS_S3_BUCKET set and sign in to AWS if prompted.','error');}
- finally{action.disabled=!storageConfigured||storageBusy;}
+ }catch(e){storageConfigured=false;cloudData=null;dashboardCloud('Unavailable');updateMetrics();renderLibrary();cloudMsg('S3 storage not ready: '+e.message+'. Start the private backend with WDS_S3_BUCKET set and sign in to AWS if prompted.','error');}
+ finally{cloudRefreshBusy=false;action.disabled=storageBusy;}
 }
 async function startCloudJob(action,rawId){if(storageBusy||!safeId(rawId))return;
  const yes=window.confirm(action==='backup'?'Upload this public NOAA Level II raw archive to your private S3 bucket? No prepared exercise data will be uploaded.':'Restore this raw archive into the Codespace? Existing raw caches will not be overwritten.');
@@ -266,18 +289,19 @@ async function startPreparedJob(action,scenarioId){if(storageBusy||!safeId(scena
   $('refreshStorage').disabled=true;
  }catch(e){cloudMsg('Prepared storage operation failed to start: '+e.message,'error');}
 }
-async function pollCloud(){if(!catalog)return;
+let cloudPollBusy=false;
+async function pollCloud(){if(!catalog||cloudPollBusy)return;cloudPollBusy=true;
  try{const data=await api('/api/scenario/storage/status');
   storageConfigured=!!data.configured;
-  if(!storageConfigured){if(lastCloudState!=='not-configured')cloudMsg('S3 is not configured for this server. Set WDS_S3_BUCKET before starting the backend.');lastCloudState='not-configured';return;}
+  if(!storageConfigured){cloudData=null;dashboardCloud('Not configured');updateMetrics();renderLibrary();$('refreshStorage').disabled=false;if(lastCloudState!=='not-configured')cloudMsg('S3 is not configured for this server. Set WDS_S3_BUCKET before starting the backend.');lastCloudState='not-configured';return;}
   const job=data.job||{},state=String(job.state||'idle');storageBusy=state==='running';
-  if(storageBusy){cloudMsg(String(job.message||'Working')+` (${Number(job.completed)||0}/${Number(job.total)||'…'})`,'working');}
-  else if(state==='error'){if(lastCloudState!==state)cloudMsg('Cloud operation failed: '+String(job.message||'Check backend terminal'),'error');}
+  if(storageBusy){dashboardCloud(String(job.message||'Transfer in progress'));cloudMsg(String(job.message||'Working')+` (${Number(job.completed)||0}/${Number(job.total)||'…'})`,'working');}
+  else if(state==='error'){dashboardCloud('Transfer failed');if(lastCloudState!==state)cloudMsg('Cloud operation failed: '+String(job.message||'Check backend terminal'),'error');}
   else if(state==='complete'&&lastCloudState!==state){cloudMsg(String(job.message||'Cloud operation completed'),'ok');await refreshStorage();await loadCases();}
   else if(state==='idle'&&lastCloudState!==state){await refreshStorage();}
   if(!storageBusy)$('refreshStorage').disabled=false;
   lastCloudState=state;
- }catch(e){if(lastCloudState!=='unavailable')cloudMsg('Cannot check S3: '+e.message,'error');lastCloudState='unavailable';}
+ }catch(e){dashboardCloud('Unavailable');cloudData=null;updateMetrics();renderLibrary();if(lastCloudState!=='unavailable')cloudMsg('Cannot check S3: '+e.message,'error');lastCloudState='unavailable';}finally{cloudPollBusy=false;}
 }
 function populateChoices(){for(const [id,records,label] of [['radarCatalog',catalog.radars,r=>r.id+' · '+String(r.name||'')],['wfoCatalog',catalog.wfos,r=>r]]){$(id).replaceChildren();for(const r of records){const option=document.createElement('option');option.value=typeof r==='string'?r:r.id;option.label=label(r);$(id).append(option);}}}
 function setTime(edge,stamp){const m=String(stamp).match(/^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d)/);if(!m)throw Error('Cached case has invalid UTC time.');$(edge+'Date').value=m[1];$(edge+'Hour').value=m[2];$(edge+'Minute').value=m[3];}
@@ -287,7 +311,7 @@ function useCachedCase(spec,options={}){if(serverBusy)return;try{
  $('source').value=s.source;$('wfo').value=s.wfo;$('relocate').checked=s.source!==s.destination;$('destination').value=s.destination;$('destination').disabled=!$('relocate').checked;setTime('start',s.start);setTime('end',s.end);
  invalidate();const canonical=specFromForm();rawReady=canonical;setSteps(3);
  setStatus(options.auto?'Cached radar download recovered automatically. You can prepare the case now.':'Existing raw archive selected. You can prepare it without another download.','ok');
- enableButtons();if(!options.auto)window.scrollTo({top:0,behavior:'smooth'});
+ enableButtons();if(!options.auto)showView('create');
  }catch(e){setStatus('Could not load cached settings: '+e.message,'error');}}
 function validPath(p){return /^\/geo_viewer\.html\?case=[0-9a-f]{16}$/.test(String(p||''));}
 function showFinished(path){if(!validPath(path))return;$('openCase').href='.'+path;$('finished').hidden=false;$('finishedNote').textContent='The case is locally playable. Open it to review LSRs and configure an exercise. Publishing to GitHub Pages remains a separate export step.';setSteps(4);}
@@ -304,24 +328,23 @@ function recoverDownloadedCase(items,preferredId=''){
  if(rawReady){rememberRawId(picked.id);lastAutoRecovery=picked.id;return true;}
  return false;
 }
-async function loadCases(preferredId=''){if(!catalog||serverBusy)return;$('recentLoading').hidden=false;
- try{const result=await api('/api/scenario/library');const items=Array.isArray(result.items)?result.items:[];const root=$('recentCases');root.replaceChildren();
- downloadedCases=items.filter(c=>c&&c.state==='DOWNLOADED');
- if(!items.length){const msg=document.createElement('p');msg.className='muted';msg.textContent='No prepared or downloaded cases found on this computer.';root.append(msg);return;}
- for(const c of items.slice(0,18)){if(!ID_RE.test(c.id))continue;const box=document.createElement('div');box.className='case';const name=document.createElement('strong');name.textContent=String(c.name||c.id).slice(0,130);box.append(name);
- const details=document.createElement('small');details.textContent=`${c.source||'—'} → ${c.destination||'—'} · ${c.wfo||'—'} · ${String(c.start||'').slice(0,16)} UTC · ${c.volumeCount||0} scans · ${c.state||'—'}`;box.append(details);
+function renderLibrary(){const root=$('recentCases');root.replaceChildren();const cloud=cloudData||{};
+ const saved=new Set((cloud.preparedRemote||[]).map(c=>c.id));const rawLocal=new Set((cloud.local||[]).map(c=>c.id));const rawRemote=new Set((cloud.remote||[]).map(c=>c.id));const localIds=new Set(libraryItems.map(c=>c.id));
+ function pill(card,text,cls=''){const el=document.createElement('span');el.className='pill '+cls;el.textContent=text;card.append(el);}
+ function button(actions,text,fn,disabled=false){const b=document.createElement('button');b.className='secondary';b.type='button';b.textContent=text;b.disabled=disabled;b.addEventListener('click',fn);actions.append(b);}
+ for(const c of libraryItems){if(!safeId(c.id))continue;const box=document.createElement('div');box.className='case';const name=document.createElement('strong');name.textContent=String(c.name||c.id).slice(0,130);box.append(name);
+ const details=document.createElement('small');details.textContent=`${c.source||'—'} → ${c.destination||'—'} · ${c.wfo||'—'} · ${String(c.start||'').slice(0,16)} UTC · ${c.volumeCount||0} scans`;box.append(details);
  const actions=document.createElement('div');actions.className='case-actions';
- if(c.state==='PLAYABLE'&&validPath(c.launchPath)){const a=document.createElement('a');a.className='button-link secondary';a.textContent='Open prepared case';a.href='.'+c.launchPath;actions.append(a);}
- if(c.state==='DOWNLOADED'&&c.spec&&typeof c.spec==='object'){const b=document.createElement('button');b.className='secondary';b.type='button';b.textContent='Use cached settings';b.addEventListener('click',()=>{useCachedCase(c.spec);if(rawReady)rememberRawId(c.id);});actions.append(b);}
- if(actions.children.length){box.append(actions);root.append(box);}
- }if(!root.children.length){const msg=document.createElement('p');msg.className='muted';msg.textContent='No supported local cases found.';root.append(msg);}
- // On startup/reload, reconnect a known completed raw download. If several
- // are cached and none matches a saved ID, ask for explicit choice.
- recoverDownloadedCase(items,preferredId);
- }catch(e){setStatus('Could not refresh existing cases: '+e.message,'error');}
- finally{$('recentLoading').hidden=true;}}
+ if(c.state==='PLAYABLE'&&validPath(c.launchPath)){pill(box,'Local playable','saved');pill(box,cloudData?(saved.has(c.id)?'S3 backed up':'Local only'):'S3 unknown',saved.has(c.id)?'saved':'pending');pill(box,rawLocal.has(c.rawId)?'Raw cached':rawRemote.has(c.rawId)?'Raw in S3':'Original raw on request');const a=document.createElement('a');a.className='button-link secondary';a.textContent='Open prepared case';a.href='.'+c.launchPath;actions.append(a);button(actions,'Download Level II',()=>startExport(c.id));}
+ if(c.state==='DOWNLOADED'&&c.spec&&typeof c.spec==='object'){pill(box,'Downloaded only');button(actions,'Use cached settings',()=>{useCachedCase(c.spec);if(rawReady)rememberRawId(c.id);});}
+ if(actions.children.length){box.append(actions);root.append(box);}}
+ for(const c of cloud.preparedRemote||[]){if(!safeId(c.id)||localIds.has(c.id))continue;const box=document.createElement('div');box.className='case';const name=document.createElement('strong');name.textContent='Prepared case · '+c.id;box.append(name);pill(box,'S3 only','remote');const actions=document.createElement('div');actions.className='case-actions';button(actions,'Restore from S3',()=>{showView('storage');startPreparedJob('restore',c.id);},storageBusy);box.append(actions);root.append(box);}
+ if(!root.children.length){const msg=document.createElement('p');msg.className='muted';msg.textContent='No prepared or downloaded cases found.';root.append(msg);}}
+async function loadCases(preferredId=''){if(!catalog||serverBusy)return;$('recentLoading').hidden=false;
+ try{const result=await api('/api/scenario/library');libraryItems=Array.isArray(result.items)?result.items:[];downloadedCases=libraryItems.filter(c=>c&&c.state==='DOWNLOADED');updateMetrics();renderLibrary();recoverDownloadedCase(libraryItems,preferredId);}
+ catch(e){setStatus('Could not refresh existing cases: '+e.message,'error');}finally{$('recentLoading').hidden=true;}}
 async function pollStatus(){if(!catalog)return;
- try{const data=await api('/api/scenario/status');const state=String(data.state||'idle');if(state==='downloading'||state==='preparing'){
+ try{const data=await api('/api/scenario/status');const state=String(data.state||'idle');dashboardBackend('Online');if(state==='downloading'||state==='preparing'){
  jobLocked(true);const n=Math.max(0,Number(data.completed)||0),d=Math.max(0,Number(data.total)||0);
  const phase=String(data.phase|| (state==='downloading'?'download':'radar'));
  const label=({'download':'Downloading Level II scans','preflight':'Checking output permissions','workspace':'Preparing conversion workspace','radar':'Converting radar reflectivity/velocity','geography':'Building boundaries and basemap','reports':'Retrieving historical reports','publish':'Publishing playable scenario'})[phase]||'Preparing scenario';
@@ -347,16 +370,16 @@ async function pollStatus(){if(!catalog)return;
  }else if(state==='idle'){if(!rawReady)setProgress(0,0,'No background job active.');}
  lastStatusState=state;
  enableButtons();
- }catch(e){jobLocked(true);setStatus('Lost connection to the local preparation backend: '+e.message,'error');}}
-async function initialize(){makeHours();$('source').addEventListener('input',()=>{if(!$('relocate').checked)$('destination').value=$('source').value.trim().toUpperCase();invalidate();});
+ }catch(e){dashboardBackend('Unavailable');jobLocked(true);setStatus('Lost connection to the local preparation backend: '+e.message,'error');}}
+async function initialize(){showView('overview');for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>showView(b.dataset.view));makeHours();$('source').addEventListener('input',()=>{if(!$('relocate').checked)$('destination').value=$('source').value.trim().toUpperCase();invalidate();});
  $('wfo').addEventListener('input',invalidate);$('destination').addEventListener('input',invalidate);
  $('relocate').addEventListener('change',()=>{$('destination').disabled=!$('relocate').checked;if(!$('relocate').checked)$('destination').value=$('source').value.trim().toUpperCase();else if($('destination').value.trim().toUpperCase()===$('source').value.trim().toUpperCase())$('destination').value='KLNX';invalidate();});
  for(const id of ['startDate','startHour','startMinute','endDate','endHour','endMinute'])$(id).addEventListener('change',invalidate);
  $('discover').addEventListener('click',discover);$('download').addEventListener('click',download);$('prepare').addEventListener('click',prepare);$('refreshCases').addEventListener('click',loadCases);$('refreshStorage').addEventListener('click',refreshStorage);
- if(!LOCAL){$('localWarning').hidden=false;setStatus('Hosted preview only. Start the preparation service and open localhost or your PRIVATE Codespaces port 8765 URL.','error');enableButtons();return;}
- try{catalog=await api('/api/scenario/catalog');if(!Array.isArray(catalog.radars)||!Array.isArray(catalog.wfos))throw Error('Unexpected radar/WFO catalog.');populateChoices();setStatus(`Local backend connected · ${catalog.radars.length} radar sites (${catalog.catalogStatus||'unknown'} catalog). Enter historical UTC times to begin.`,'ok');enableButtons();await loadCases();await pollStatus();await pollCloud();}
- catch(e){catalog=null;setStatus('Cannot connect to local builder API: '+e.message+'. Start the Codespaces training backend with RUN_PREP_CODESPACES.sh, keep port 8765 PRIVATE, then refresh.','error');enableButtons();}
- if(catalog){setInterval(pollStatus,2200);setInterval(pollCloud,5500);}
+ if(!LOCAL){dashboardBackend('Hosted preview only');dashboardCloud('Private backend required');$('localWarning').hidden=false;setStatus('Hosted preview only. Start the preparation service and open localhost or your PRIVATE Codespaces port 8765 URL.','error');enableButtons();return;}
+ try{catalog=await api('/api/scenario/catalog');if(!Array.isArray(catalog.radars)||!Array.isArray(catalog.wfos))throw Error('Unexpected radar/WFO catalog.');populateChoices();dashboardBackend('Online');setStatus(`Local backend connected · ${catalog.radars.length} radar sites (${catalog.catalogStatus||'unknown'} catalog). Enter historical UTC times to begin.`,'ok');enableButtons();await loadCases();await pollStatus();await pollCloud();await pollExport();}
+ catch(e){catalog=null;dashboardBackend('Unavailable');setStatus('Cannot connect to local builder API: '+e.message+'. Start the Codespaces training backend with RUN_PREP_CODESPACES.sh, keep port 8765 PRIVATE, then refresh.','error');enableButtons();}
+ if(catalog){setInterval(pollStatus,2200);setInterval(pollCloud,5500);setInterval(pollExport,2000);}
 }
 initialize();
 </script>

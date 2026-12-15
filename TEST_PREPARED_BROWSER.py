@@ -9,7 +9,7 @@ here=Path(__file__).resolve().parent
 local_id='a1b2c3d4e5f6a7b8'
 remote_id='1122334455667788'
 state={'configured':True,'job':{'state':'idle','message':'Idle','completed':0,'total':0},
-       'allow':False,'remote':[{'id':remote_id}]}
+       'allow':False,'remote':[{'id':remote_id}],'export':{'state':'idle'}}
 posted=[]
 
 def response(req):
@@ -17,7 +17,10 @@ def response(req):
     if path=='/api/scenario/catalog':
         return {'radars':[{'id':'KLNX','name':'North Platte','lat':41.9,'lon':-100.5}],
                 'wfos':['LBF'],'catalogStatus':'extended'}
-    if path=='/api/scenario/library':return {'items':[]}
+    if path=='/api/scenario/library':return {'items':[{'id':local_id,'rawId':'1234567890abcdef','state':'PLAYABLE','name':'KTWX → KLNX','source':'KTWX','destination':'KLNX','wfo':'LBF','start':'2026-04-14T00:04Z','volumeCount':9,'launchPath':'/geo_viewer.html?case='+local_id}]}
+    if path=='/api/scenario/export/status':return state['export']
+    if path=='/api/scenario/export/start':
+        posted.append((path,req['body']));state['export']={'state':'ready','token':'a'*32,'result':{'source':'KTWX','count':9,'bytes':100,'mode':'public archive','legacy':True}};return {'state':'running'}
     if path=='/api/scenario/status':return {'state':'idle','message':'Idle','completed':0,'total':0}
     if path=='/api/scenario/storage/status':return {'configured':True,'job':state['job']}
     if path=='/api/scenario/storage/list':
@@ -44,6 +47,14 @@ with sync_playwright() as p:
                 'const LOCAL=true;\nconst ID_RE',html,count=1,flags=re.S)
     assert 'const LOCAL=true;' in html
     pg.set_content(html,wait_until='load')
+    pg.get_by_role('button',name='Download Level II',exact=True).wait_for()
+    pg.get_by_text('S3 only',exact=True).wait_for(timeout=10000)
+    pg.get_by_role('button',name='Download Level II',exact=True).click()
+    pg.get_by_role('link',name='Download Level II ZIP').wait_for()
+    assert posted==[('/api/scenario/export/start',{'scenarioId':local_id})],posted
+    assert 'Legacy case' in pg.locator('#exportStatus').inner_text()
+    posted.clear()
+    pg.get_by_role('button',name='AWS storage',exact=True).click()
     pg.get_by_role('button',name='Upload not approved').wait_for(timeout=10000)
     assert pg.get_by_role('button',name='Upload not approved').is_disabled()
     pg.get_by_role('button',name='Restore playable scenario').click()
@@ -54,6 +65,8 @@ with sync_playwright() as p:
     pg.get_by_role('button',name='Save prepared case to S3').wait_for(timeout=6000)
     pg.get_by_role('button',name='Save prepared case to S3').click()
     assert posted[-1]==('/api/scenario/storage/prepared/backup',{'scenarioId':local_id}),posted
+    pg.get_by_role('button',name='Scenario library',exact=True).click()
+    assert pg.get_by_role('link',name='Open prepared case').is_visible()
     assert not errors,errors
-    print('PASS: Chromium shows blocked unapproved uploads, restores, and approved prepared backup POST')
+    print('PASS: Chromium tabs, unified library, native export request, blocked unapproved uploads, restore and approved backup')
     b.close()
