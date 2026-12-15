@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WDS Archive Access Test — Experiment 07</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#0b1523;color:#e3edf7}body{margin:0 auto;padding:32px 20px;max-width:850px}h1{font-size:1.65rem;margin:8px 0}p{line-height:1.55;color:#b6c7da}section{border:1px solid #35495e;border-radius:12px;background:#112033;padding:20px;margin:18px 0}button{font:inherit;padding:10px 16px;border:1px solid #547ba1;border-radius:7px;color:#f0f6fc;background:#203f60;cursor:pointer}button:disabled{opacity:.5;cursor:default}button+button{margin-left:8px}.tag{font-size:.78rem;letter-spacing:.08em;color:#d1b880}code{overflow-wrap:anywhere}pre{background:#080f19;padding:14px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5}dl{display:grid;grid-template-columns:auto 1fr;gap:9px 20px}dd{margin:0;overflow-wrap:anywhere}dt{color:#b6c7da}.pass{color:#7bd9a1}.fail{color:#ff9999}.pending{color:#b6c7da}small{color:#b6c7da}a{color:#a9d1fb}
+</style>
+</head>
+<body>
+<div class="tag">WDS · TRAINING ONLY · RESEARCH</div>
+<h1>Historical Radar Archive Access Test</h1>
+<p>Experiment 07 · Direct public archive access · Fixed reference volume</p>
+<section>
+<h2>Test configuration</h2>
+<dl><dt>Archive</dt><dd><code>unidata-nexrad-level2.s3.amazonaws.com</code></dd><dt>Radar</dt><dd>KLNX</dd><dt>UTC window</dt><dd>2026-04-14 00:00 to 01:00 (end exclusive)</dd><dt>Reference file</dt><dd><code>KLNX20260414_000206_V06</code></dd><dt>Expected bytes</dt><dd>5,077,363</dd></dl>
+<p>The test lists the hour's archive objects using small, paginated requests, then fetches only the known reference file and checks its size and SHA-256. The direct download is tested independently even if listing fails.</p>
+<p>No AWS credentials, Python runtime, proxy, file selection, uploads or local software installation are needed. No data is saved to disk unless you explicitly choose to save the verified file.</p>
+<button id="run">Run archive access test</button><button id="copy" disabled>Copy report</button><button id="save" disabled>Save verified radar file</button>
+</section>
+<section aria-live="polite"><h2>Results</h2><p>Archive listing: <strong id="listing" class="pending">Pending</strong></p><p>Reference download: <strong id="download" class="pending">Pending</strong></p><p>Reference integrity: <strong id="integrity" class="pending">Pending</strong></p><pre id="report">Ready. Click Run archive access test.</pre></section>
+<small>Browser fetch failures can reflect CORS, network restrictions, or an unavailable service. Do not change agency security settings to make this test pass. Technical compatibility is not agency authorization.</small>
+<script>
+'use strict';
+const BASE='https://unidata-nexrad-level2.s3.amazonaws.com/';
+const PREFIX='2026/04/14/KLNX/KLNX20260414_00';
+const RAW='KLNX20260414_000206_V06';
+const KEY='2026/04/14/KLNX/'+RAW;
+const EXPECTED_SIZE=5077363;
+const EXPECTED_SHA='c0ccaa6673172b4a4424bb673128c52b44e7f6966253471504ef623b3bb82153';
+const START=Date.parse('2026-04-14T00:00:00Z');
+const END=Date.parse('2026-04-14T01:00:00Z');
+const $=id=>document.getElementById(id);
+let verifiedBytes=null;
+function log(s){$('report').textContent+=s+'\n';}
+function status(id,label,kind){$(id).textContent=label;$(id).className=kind;}
+function seconds(ms){return (ms/1000).toFixed(3)+' s';}
+function message(e){return e.name+': '+e.message;}
+function childText(node,name){const n=Array.from(node.children).find(x=>x.localName===name);return n?n.textContent:null;}
+function parsePage(text){
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  const root=doc.documentElement;
+  if(root.localName!=='ListBucketResult'||doc.getElementsByTagName('parsererror').length)throw Error('Invalid S3 listing XML');
+  if(childText(root,'Prefix')!==PREFIX)throw Error('Unexpected archive prefix');
+  const truncated=childText(root,'IsTruncated');
+  if(truncated!=='true'&&truncated!=='false')throw Error('Missing/invalid pagination flag');
+  const rows=Array.from(root.children).filter(n=>n.localName==='Contents').map(n=>{
+    const key=childText(n,'Key'),rawSize=childText(n,'Size');
+    if(typeof key!=='string'||!key.startsWith(PREFIX)||!/^[0-9]+$/.test(rawSize||''))throw Error('Invalid archive object metadata');
+    const size=Number(rawSize);
+    if(!Number.isSafeInteger(size)||size<0)throw Error('Invalid archive object size');
+    return {key,size};
+  });
+  const count=childText(root,'KeyCount');
+  if(count!==null&&Number(count)!==rows.length)throw Error('S3 listing count mismatch');
+  return {rows,truncated:truncated==='true',token:childText(root,'NextContinuationToken')};
+}
+function volumeTime(key){
+  const match=/^2026\/04\/14\/KLNX\/KLNX20260414_(\d{2})(\d{2})(\d{2})(?:_V\d{2})?(?:\.gz)?$/.exec(key);
+  if(!match)return null;
+  const [h,m,s]=match.slice(1).map(Number);
+  if(h>23||m>59||s>59)return null;
+  const t=Date.UTC(2026,3,14,h,m,s);
+  return t>=START&&t<END?t:null;
+}
+async function fetchBounded(url,limit){
+  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),45000);
+  let reader;
+  try{
+    const response=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal:ctl.signal});
+    if(!response.ok)throw Error('HTTP '+response.status+' '+response.statusText);
+    if(!response.body)throw Error('Readable response body unavailable');
+    reader=response.body.getReader();let total=0;const parts=[];
+    while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();throw Error('Response exceeded '+limit+' byte safety limit');}parts.push(value);}
+    const bytes=new Uint8Array(total);let pos=0;for(const part of parts){bytes.set(part,pos);pos+=part.byteLength;}return bytes;
+  }finally{clearTimeout(timer);if(reader)reader.releaseLock();}
+}
+async function listHour(){
+  const seen=new Set(),tokens=new Set(),all=[];let token=null;
+  for(let page=1;page<=30;page++){
+    const url=new URL(BASE);url.searchParams.set('list-type','2');url.searchParams.set('prefix',PREFIX);url.searchParams.set('max-keys','5');
+    if(token)url.searchParams.set('continuation-token',token);
+    const bytes=await fetchBounded(url,1024*1024);
+    const result=parsePage(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    for(const row of result.rows){if(seen.has(row.key))throw Error('Duplicate key across archive listing pages');seen.add(row.key);all.push(row);}
+    log('  Page '+page+': '+result.rows.length+' objects; truncated='+result.truncated);
+    if(!result.truncated){const volumes=all.map(r=>({...r,time:volumeTime(r.key)})).filter(r=>r.time!==null&&r.size>0).sort((a,b)=>a.time-b.time||a.key.localeCompare(b.key));return {volumes,total:all.length,pages:page};}
+    if(!result.token||tokens.has(result.token))throw Error('Missing/repeated continuation token');tokens.add(result.token);token=result.token;
+  }
+  throw Error('Listing exceeded 30-page safety limit');
+}
+async function run(){
+  $('run').disabled=true;$('copy').disabled=true;$('save').disabled=true;verifiedBytes=null;
+  $('report').textContent='WDS archive access test / experiment 07\nArchive: '+BASE+'\nWindow: 2026-04-14 00:00–01:00 UTC (end exclusive)\n';
+  for(const id of ['listing','download','integrity'])status(id,'Pending','pending');
+  let listed=null;let listOK=false,downloadOK=false,integrityOK=false;
+  try{
+    status('listing','Running','pending');let t=performance.now();
+    try{
+      const result=await listHour();listed=result.volumes.find(r=>r.key===KEY)||null;
+      log('Listing: '+result.pages+' pages; '+result.total+' objects; '+result.volumes.length+' matching native volumes; '+seconds(performance.now()-t));
+      for(const r of result.volumes)log('  '+new Date(r.time).toISOString()+' '+r.key.split('/').pop()+' '+r.size+' bytes');
+      if(!listed)throw Error('Known reference missing from completed listing');
+      if(listed.size!==EXPECTED_SIZE)throw Error('Listed reference size differs from native baseline');
+      listOK=true;status('listing','PASS','pass');log('Listing: PASS');
+    }catch(e){status('listing','FAIL','fail');log('Listing: FAIL | '+message(e));}
+    status('download','Running','pending');t=performance.now();
+    let bytes=null;
+    try{
+      bytes=await fetchBounded(new URL(KEY,BASE),EXPECTED_SIZE+1024*1024);
+      downloadOK=true;status('download','PASS','pass');log('Download: PASS | '+bytes.byteLength+' bytes | '+seconds(performance.now()-t));
+    }catch(e){status('download','FAIL','fail');log('Download: FAIL | '+message(e));}
+    if(bytes){
+      try{
+        if(!globalThis.crypto?.subtle)throw Error('Web Crypto unavailable (secure context required)');
+        const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+        log('SHA-256: '+sha);log('Expected: '+EXPECTED_SHA);
+        if(bytes.byteLength!==EXPECTED_SIZE||sha!==EXPECTED_SHA)throw Error('Reference byte count or checksum mismatch');
+        if(listed&&listed.size!==bytes.byteLength)throw Error('Listing/download size mismatch');
+        integrityOK=true;verifiedBytes=bytes;status('integrity','PASS','pass');log('Integrity: PASS | exact native reference bytes');$('save').disabled=false;
+      }catch(e){status('integrity','FAIL','fail');log('Integrity: FAIL | '+message(e));}
+    }else{status('integrity','Not reached','pending');log('Integrity: NOT REACHED');}
+    log('Overall: '+(listOK&&downloadOK&&integrityOK?'PASS':'NOT PASS — see individual checks'));
+  }finally{$('run').disabled=false;$('copy').disabled=false;}
+}
+$('run').addEventListener('click',run);
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('report').textContent);$('copy').textContent='Copied';}catch(e){log('Clipboard unavailable; select and copy the report manually.');}});
+$('save').addEventListener('click',()=>{if(!verifiedBytes)return;const url=URL.createObjectURL(new Blob([verifiedBytes],{type:'application/octet-stream'}));const a=document.createElement('a');a.href=url;a.download=RAW;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);});
+</script>
+</body>
+</html>
