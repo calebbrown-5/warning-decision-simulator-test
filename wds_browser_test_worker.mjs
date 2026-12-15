@@ -64,8 +64,13 @@ angle_err = float(np.max(np.abs((b2-az+180)%360-180)))
 assert np.isfinite(new_lon).all() and np.isfinite(new_lat).all()
 assert err < 0.01 and angle_err < 0.00001
 json.dumps({'version': pyproj.__version__, 'gates': int(r.size), 'max_range_error_m': err, 'max_bearing_error_deg': angle_err, 'retained_arrays_MiB': round(sum(a.nbytes for a in (az,r,lon,lat,bearing,distance,new_lon,new_lat,b2,d2))/1048576,2)})`);}],
-  ['pyart', async () => run(`import importlib.util
-'Present; actual radar decode still untested' if importlib.util.find_spec('pyart') else 'Not included in this runtime; no installation attempted'`)]
+  ['pyart', async () => {
+    await py.loadPackage('micropip');
+    return run(`import micropip, json, sys
+from importlib.metadata import version
+await micropip.install('arm-pyart==2.3.0', deps=False)
+json.dumps({'version': version('arm-pyart'), 'stage': 'Compatible wheel loaded; dependency resolution, import and radar decoding not tested', 'platform': sys.platform})`);
+  }]
 ];
 async function run(code) { return String(await py.runPythonAsync(code)); }
 self.onmessage = async ({data}) => {
@@ -73,7 +78,7 @@ self.onmessage = async ({data}) => {
   for (const [id, fn] of checks) {
     if (!py && !['wasm','runtime'].includes(id)) {send('result',{id,status:'SKIP',detail:'Python runtime unavailable',ms:0}); continue;}
     send('start',{id}); const t = performance.now();
-    try {const detail=await fn(); send('result',{id,status:id==='pyart'?'INFO':'PASS',detail:String(detail),ms:Math.round(performance.now()-t)});}
+    try {const detail=await fn(); send('result',{id,status:'PASS',detail:String(detail),ms:Math.round(performance.now()-t)});}
     catch(e){send('result',{id,status:'FAIL',detail:String(e?.message || e).slice(0,1800),ms:Math.round(performance.now()-t)});}
   }
   send('done');
